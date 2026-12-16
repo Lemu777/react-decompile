@@ -293,6 +293,7 @@ def main():
     ap.add_argument("--repo", default="Lemu777/react-decompile")
     ap.add_argument("--token", default=os.environ.get("GH_TOKEN", ""))
     ap.add_argument("--split-mb", type=int, default=DEFAULT_SPLIT // (1024 * 1024))
+    ap.add_argument("--workers", type=int, default=6, help="并行分块连接数")
     ap.add_argument("--workdir", default="./mirror_work")
     ap.add_argument("--skip-files", default="", help="逗号分隔的要跳过的文件名")
     ap.add_argument("--keep-local", action="store_true")
@@ -356,7 +357,7 @@ def main():
         state_path = src + ".state"
         complete = os.path.exists(src) and (size == 0 or os.path.getsize(src) == size) and not os.path.exists(state_path)
         if not complete:
-            download_parallel(url, src, size)
+            download_parallel(url, src, size, workers=args.workers)
         if want_sha:
             got = sha256_of(src)
             if got != want_sha:
