@@ -57,21 +57,28 @@ def http_json(url, token=None, method="GET", data=None):
 
 
 def hf_list_files(repo):
-    """返回 [(filename, size)]，优先带 blobs 的真实大小"""
-    for endpoint in (HF_ENDPOINT, "https://huggingface.co"):
-        url = f"{endpoint}/api/models/{repo}?blobs=true"
-        try:
-            d = http_json(url)
-            files = []
-            for s in d.get("siblings", []):
-                size = s.get("size")
-                if size is None:
-                    size = hf_head_size(endpoint, repo, s["rfilename"])
-                files.append((s["rfilename"], size or 0))
-            return endpoint, files
-        except Exception as e:
-            log(f"[warn] {url} 失败: {e}")
-    raise RuntimeError(f"无法获取 {repo} 文件列表")
+    """返回 [(filename, size, lfs_sha256|None)]，优先带 blobs 的真实大小"""
+    last = None
+    for attempt in range(1, 6):
+        for endpoint in (HF_ENDPOINT, "https://huggingface.co"):
+            url = f"{endpoint}/api/models/{repo}?blobs=true"
+            try:
+                d = http_json(url)
+                files = []
+                for s in d.get("siblings", []):
+                    size = s.get("size")
+                    if size is None:
+                        size = hf_head_size(endpoint, repo, s["rfilename"])
+                    sha = (s.get("lfs") or {}).get("sha256")
+                    files.append((s["rfilename"], size or 0, sha))
+                return endpoint, files
+            except Exception as e:
+                last = e
+                log(f"[warn] {url} 失败: {e}")
+        if attempt < 5:
+            log(f"  文件列表获取失败，{15 * attempt}s 后重试 ({attempt}/5)")
+            time.sleep(15 * attempt)
+    raise RuntimeError(f"无法获取 {repo} 文件列表: {last}")
 
 
 def hf_head_size(endpoint, repo, filename):
@@ -126,8 +133,8 @@ def download_resumable(url, dest, expected_size):
 
 
 
-def download_parallel(url, dest, expected_size, workers=8, chunk_size=8 * 1024 * 1024):
-    """多连接分块并行下载（带分块级断点续传）；返回本地文件大小。"""
+def download_parallel(url, dest, expected_size, workers=6, chunk_size=8 * 1024 * 1024):
+    """多连接分块并行下载（分块级断点续传 + 429 全局退避）；返回本地文件大小。"""
     if not expected_size or expected_size <= chunk_size:
         return download_resumable(url, dest, expected_size)
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
@@ -139,20 +146,27 @@ def download_parallel(url, dest, expected_size, workers=8, chunk_size=8 * 1024 *
             done = set(json.load(open(state_path)))
         except Exception:
             done = set()
+    done = {i for i in done if 0 <= i < total_chunks}
     if os.path.exists(dest) and os.path.getsize(dest) == expected_size and len(done) == total_chunks:
         return expected_size
 
     fd = os.open(dest, os.O_RDWR | os.O_CREAT)
     os.ftruncate(fd, expected_size)
     lock = threading.Lock()
-    counter = {"n": 0}
+    cooldown_until = {"t": 0.0}
 
     def fetch(idx):
         if idx in done:
             return idx
         start = idx * chunk_size
         end = min(start + chunk_size, expected_size) - 1
-        for attempt in range(1, 8):
+        delay = 3
+        last_err = None
+        for attempt in range(1, 21):
+            with lock:
+                wait = cooldown_until["t"] - time.time()
+            if wait > 0:
+                time.sleep(wait)
             try:
                 req = urllib.request.Request(
                     url,
@@ -165,18 +179,27 @@ def download_parallel(url, dest, expected_size, workers=8, chunk_size=8 * 1024 *
                 os.pwrite(fd, data, start)
                 with lock:
                     done.add(idx)
-                    counter["n"] += 1
-                    if counter["n"] % 8 == 0:
-                        _save_state(state_path, done)
+                    _save_state(state_path, done)
+                    if len(done) % 8 == 0 or len(done) == total_chunks:
                         mb = len(done) * chunk_size / 1e6
                         log(f"    ... {min(mb, expected_size/1e6):.0f}MB / {expected_size/1e6:.0f}MB")
                 return idx
+            except urllib.error.HTTPError as e:
+                last_err = e
+                if e.code == 429:
+                    # 配额限流：所有 worker 共享退避窗口，指数加大等待
+                    with lock:
+                        cooldown_until["t"] = max(cooldown_until["t"], time.time() + delay)
+                    time.sleep(delay)
+                    delay = min(delay * 2, 60)
+                else:
+                    time.sleep(min(delay, 15))
             except Exception as e:
-                if attempt == 7:
-                    raise RuntimeError(f"chunk {idx} 下载失败: {e}")
-                time.sleep(min(2 * attempt, 15))
+                last_err = e
+                time.sleep(min(delay, 15))
+        raise RuntimeError(f"chunk {idx} 下载失败（重试 20 次）: {last_err}")
 
-    log(f"  ↓ {os.path.basename(dest)} 并行 {workers} 连接分块下载（{total_chunks} 块）")
+    log(f"  ↓ {os.path.basename(dest)} 并行 {workers} 连接分块下载（{total_chunks} 块，已完成 {len(done)}）")
     try:
         with ThreadPoolExecutor(max_workers=workers) as ex:
             futs = [ex.submit(fetch, i) for i in range(total_chunks)]
@@ -184,7 +207,11 @@ def download_parallel(url, dest, expected_size, workers=8, chunk_size=8 * 1024 *
                 f.result()
     finally:
         os.close(fd)
-        _save_state(state_path, done)
+        if len(done) == total_chunks:
+            if os.path.exists(state_path):
+                os.remove(state_path)
+        else:
+            _save_state(state_path, done)
     return os.path.getsize(dest)
 
 
@@ -267,7 +294,8 @@ def upload_asset(upload_url, name, path, token):
         "-X", "POST",
         "-H", f"Authorization: token {token}",
         "-H", "Content-Type: application/octet-stream",
-        "--data-binary", f"@{path}",
+        # 用 -T 流式上传；--data-binary @@file 会把 1.9GB 整个读进内存导致 OOM
+        "-T", path,
         f"{upload_url}?name={name}",
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -304,8 +332,8 @@ def main():
     skip = {s for s in args.skip_files.split(",") if s}
 
     endpoint, files = hf_list_files(hf_repo)
-    files = [(f, s) for f, s in files if f not in skip]
-    total = sum(s for _, s in files)
+    files = [(f, s, h) for f, s, h in files if f not in skip]
+    total = sum(s for _, s, _ in files)
     log(f"[{model_name}] {len(files)} 文件, 合计 {total/1e9:.2f}GB, endpoint={endpoint}")
 
     body = (
@@ -334,7 +362,7 @@ def main():
             pass
     done_files = {m["filename"]: m for m in manifest.get("files", [])}
 
-    for filename, size in files:
+    for filename, size, want_sha in files:
         safe = filename.replace("/", "__")
         prefix = f"{model_name}__{safe}"
         log(f"\n=== {filename} ({size/1e9:.2f}GB) ===")
@@ -348,9 +376,16 @@ def main():
 
         src = os.path.join(args.workdir, "downloads", safe)
         url = f"{endpoint}/{hf_repo}/resolve/main/{filename}"
-        # 如已下载完整直接复用
-        if not (os.path.exists(src) and (size == 0 or os.path.getsize(src) == size)):
+        # 已有 .state 说明上次分块下载未完成（文件是 ftruncate 的稀疏文件，大小不可信），必须续传
+        state_path = src + ".state"
+        complete = os.path.exists(src) and (size == 0 or os.path.getsize(src) == size) and not os.path.exists(state_path)
+        if not complete:
             download_parallel(url, src, size)
+        if want_sha:
+            got = sha256_of(src)
+            if got != want_sha:
+                raise RuntimeError(f"sha256 校验失败 {filename}: {got} != {want_sha}")
+            log("  sha256 校验通过")
 
         log("  分卷中...")
         parts = split_file(src, os.path.join(args.workdir, "parts"), prefix, part_size)
@@ -371,6 +406,7 @@ def main():
         done_files[filename] = {
             "filename": filename,
             "size": size,
+            "sha256": want_sha,
             "parts": [{k: p[k] for k in ("name", "size", "sha256")} for p in parts],
         }
         manifest["files"] = list(done_files.values())

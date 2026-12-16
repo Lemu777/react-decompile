@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-ReAct × REA × LLM4Decompile — 三层逆向 Agent
+ReAct × REA × LLM4Decompile — 五层逆向 Agent
 --------------------------------------------
 Layer 1: ReAct 循环（Thought→Action→Observation）· 驱动层
 Layer 2: REA 42工具（macOS+Hopper 时自动启用）· 调度层
@@ -364,7 +364,7 @@ def _extract_c_function(raw: str) -> str:
 # ──────────────────────────────────────────────────
 
 class ReActDecompileAgent:
-    """ReAct × REA × LLM4Decompile 三层驱动"""
+    """ReAct × REA × LLM4Decompile 五层驱动"""
 
     MAX_STEPS = 20              # 上限提到 20（三阶段更长）
     DEADLOOP_THRESHOLD = 3
@@ -616,7 +616,7 @@ class ReActDecompileAgent:
 # ──────────────────────────────────────────────────
 
 def main():
-    p = argparse.ArgumentParser(description="ReAct × REA × LLM4Decompile 三层逆向 Agent")
+    p = argparse.ArgumentParser(description="ReAct × REA × LLM4Decompile 五层逆向 Agent")
     p.add_argument("--binary", help="目标二进制路径")
     p.add_argument("--asm", help="汇编文本文件")
     p.add_argument("--ghidra", help="Ghidra 伪代码文件")

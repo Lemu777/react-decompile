@@ -24,8 +24,32 @@ python3 react_decompile.py --binary ./target --stage understand --keyword auth
 # 最终由 anything2rust 管线交付行为等价的 Rust crate
 ```
 
-模型权重（MIT）按 ≤1.9GB 分卷镜像在 Releases：`models-<模型名>`。
-下载/续传/上传：`scripts/mirror_models.py`。
+## 模型权重（MIT）
+
+原始权重来自 HuggingFace `LLM4Binary/*` 与 `arise-sustech/llm4decompile-33b`，按 ≤1.9GB 分卷镜像到
+本仓库 Releases，tag 为 `models-<模型名>`，防止上游链接失效。
+
+| 别名 | 上游 repo | 大小 | Release |
+|---|---|---|---|
+| `1.3b-v2` | `LLM4Binary/llm4decompile-1.3b-v2` | 2.69 GB | [models-1.3b-v2](https://github.com/Lemu777/react-decompile/releases/tag/models-1.3b-v2) |
+| `6.7b-v2` | `LLM4Binary/llm4decompile-6.7b-v2` | 13.48 GB | 待镜像 |
+| `9b-v2` | `LLM4Binary/llm4decompile-9b-v2` | 17.66 GB | 待镜像 |
+| `22b-v2` | `LLM4Binary/llm4decompile-22b-v2` | 44.50 GB | 待镜像 |
+| `1.3b-v1.5` | `LLM4Binary/llm4decompile-1.3b-v1.5` | 2.69 GB | 待镜像 |
+| `6.7b-v1.5` | `LLM4Binary/llm4decompile-6.7b-v1.5` | 13.48 GB | 待镜像 |
+| `33b` | `arise-sustech/llm4decompile-33b` | 133.37 GB | 待镜像 |
+
+还原分卷（以 `models-1.3b-v2` 为例）：
+
+```bash
+gh release download models-1.3b-v2 -R Lemu777/react-decompile -D ./model
+cd model
+# 其余小文件直接保留；主权重按 part000/part001... 顺序拼接
+cat 1.3b-v2__model.safetensors.part* > model.safetensors
+# 大小与 sha256 见 release 内 1.3b-v2.manifest.json
+```
+
+下载/续传/上传：`python3 scripts/mirror_models.py --model <别名> --repo Lemu777/react-decompile`。
 
 ## 目录
 
