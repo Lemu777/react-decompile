@@ -266,7 +266,7 @@ def existing_assets(release, token):
 def upload_asset(upload_url, name, path, token):
     size = os.path.getsize(path)
     cmd = [
-        "curl", "-sS", "--retry", "5", "--retry-delay", "3",
+        "curl", "-sS", "--retry", "5", "--retry-all-errors", "--retry-delay", "5",
         "-X", "POST",
         "-H", f"Authorization: token {token}",
         "-H", "Content-Type: application/octet-stream",
@@ -285,6 +285,30 @@ def upload_asset(upload_url, name, path, token):
             )
     except json.JSONDecodeError:
         raise RuntimeError(f"上传响应非 JSON: {proc.stdout[:300]}")
+
+
+def upload_asset_resilient(repo, release, name, path, token):
+    """上传失败时清理残留 asset 并重试"""
+    last = None
+    for attempt in range(1, 4):
+        try:
+            upload_asset(release["upload_url"], name, path, token)
+            return
+        except Exception as e:
+            last = e
+            log(f"  [warn] 上传失败({attempt}/3): {e}")
+            try:
+                assets = existing_assets(release, token)
+                if name in assets and assets[name].get("state") != "uploaded":
+                    http_json(
+                        f"{GH_API}/repos/{repo}/releases/assets/{assets[name]['id']}",
+                        token, "DELETE",
+                    )
+                    log(f"  [warn] 已清理未完成 asset {name}")
+            except Exception as e2:
+                log(f"  [warn] 清理残留失败: {e2}")
+            time.sleep(10 * attempt)
+    raise last
 
 
 def main():
@@ -389,7 +413,7 @@ def main():
                     log(f"  = 已上传 {pname}")
                 else:
                     log(f"  ↑ {pname} ({psize/1e6:.0f}MB)")
-                    upload_asset(upload_url, pname, ppath, args.token)
+                    upload_asset_resilient(repo, release, pname, ppath, args.token)
                 if not args.keep_local:
                     os.remove(ppath)
                 idx += 1
