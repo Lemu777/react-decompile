@@ -35,7 +35,7 @@ python3 react_decompile.py --binary ./target --stage understand --keyword auth
 | `6.7b-v2` | `LLM4Binary/llm4decompile-6.7b-v2` | 13.48 GB | 待镜像 |
 | `9b-v2` | `LLM4Binary/llm4decompile-9b-v2` | 17.66 GB | 待镜像 |
 | `22b-v2` | `LLM4Binary/llm4decompile-22b-v2` | 44.50 GB | 待镜像 |
-| `1.3b-v1.5` | `LLM4Binary/llm4decompile-1.3b-v1.5` | 2.69 GB | 待镜像 |
+| `1.3b-v1.5` | `LLM4Binary/llm4decompile-1.3b-v1.5` | 2.69 GB | [models-1.3b-v1.5](https://github.com/Lemu777/react-decompile/releases/tag/models-1.3b-v1.5) |
 | `6.7b-v1.5` | `LLM4Binary/llm4decompile-6.7b-v1.5` | 13.48 GB | 待镜像 |
 | `33b` | `arise-sustech/llm4decompile-33b` | 133.37 GB | 待镜像 |
 
