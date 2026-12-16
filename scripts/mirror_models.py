@@ -21,6 +21,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
 
 MODEL_REPOS = {
     "1.3b-v2": "LLM4Binary/llm4decompile-1.3b-v2",
@@ -121,6 +123,76 @@ def download_resumable(url, dest, expected_size):
             continue
         return have
     raise RuntimeError(f"下载失败: {url}")
+
+
+
+def download_parallel(url, dest, expected_size, workers=8, chunk_size=8 * 1024 * 1024):
+    """多连接分块并行下载（带分块级断点续传）；返回本地文件大小。"""
+    if not expected_size or expected_size <= chunk_size:
+        return download_resumable(url, dest, expected_size)
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    total_chunks = (expected_size + chunk_size - 1) // chunk_size
+    state_path = dest + ".state"
+    done = set()
+    if os.path.exists(state_path):
+        try:
+            done = set(json.load(open(state_path)))
+        except Exception:
+            done = set()
+    if os.path.exists(dest) and os.path.getsize(dest) == expected_size and len(done) == total_chunks:
+        return expected_size
+
+    fd = os.open(dest, os.O_RDWR | os.O_CREAT)
+    os.ftruncate(fd, expected_size)
+    lock = threading.Lock()
+    counter = {"n": 0}
+
+    def fetch(idx):
+        if idx in done:
+            return idx
+        start = idx * chunk_size
+        end = min(start + chunk_size, expected_size) - 1
+        for attempt in range(1, 8):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    headers={"Range": f"bytes={start}-{end}", "User-Agent": "Mozilla/5.0"},
+                )
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    data = r.read()
+                if len(data) != end - start + 1:
+                    raise IOError(f"short read {len(data)} != {end-start+1}")
+                os.pwrite(fd, data, start)
+                with lock:
+                    done.add(idx)
+                    counter["n"] += 1
+                    if counter["n"] % 8 == 0:
+                        _save_state(state_path, done)
+                        mb = len(done) * chunk_size / 1e6
+                        log(f"    ... {min(mb, expected_size/1e6):.0f}MB / {expected_size/1e6:.0f}MB")
+                return idx
+            except Exception as e:
+                if attempt == 7:
+                    raise RuntimeError(f"chunk {idx} 下载失败: {e}")
+                time.sleep(min(2 * attempt, 15))
+
+    log(f"  ↓ {os.path.basename(dest)} 并行 {workers} 连接分块下载（{total_chunks} 块）")
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [ex.submit(fetch, i) for i in range(total_chunks)]
+            for f in as_completed(futs):
+                f.result()
+    finally:
+        os.close(fd)
+        _save_state(state_path, done)
+    return os.path.getsize(dest)
+
+
+def _save_state(path, done):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(sorted(done), f)
+    os.replace(tmp, path)
 
 
 def sha256_of(path):
@@ -278,7 +350,7 @@ def main():
         url = f"{endpoint}/{hf_repo}/resolve/main/{filename}"
         # 如已下载完整直接复用
         if not (os.path.exists(src) and (size == 0 or os.path.getsize(src) == size)):
-            download_resumable(url, src, size)
+            download_parallel(url, src, size)
 
         log("  分卷中...")
         parts = split_file(src, os.path.join(args.workdir, "parts"), prefix, part_size)
