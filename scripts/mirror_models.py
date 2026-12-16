@@ -395,18 +395,28 @@ def main():
         idx = 0
         with open(src, "rb") as f:
             while True:
-                chunk = f.read(part_size)
-                if not chunk:
-                    break
                 pname = f"{prefix}.part{idx:03d}"
                 ppath = os.path.join(part_dir, pname)
+                # 按 4MB 缓冲流式切片并增量算 sha256，避免把 1.9GB 读进内存 OOM
+                h = hashlib.sha256()
+                remaining = part_size
+                psize = 0
                 with open(ppath, "wb") as out:
-                    out.write(chunk)
-                psize = len(chunk)
+                    while remaining > 0:
+                        buf = f.read(min(4 * 1024 * 1024, remaining))
+                        if not buf:
+                            break
+                        out.write(buf)
+                        h.update(buf)
+                        psize += len(buf)
+                        remaining -= len(buf)
+                if psize == 0:
+                    os.remove(ppath)
+                    break
                 parts.append({
                     "name": pname,
                     "size": psize,
-                    "sha256": sha256_of(ppath),
+                    "sha256": h.hexdigest(),
                     "path": ppath,
                 })
                 if pname in have_assets:
