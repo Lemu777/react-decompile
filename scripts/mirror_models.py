@@ -291,12 +291,18 @@ def upload_asset(upload_url, name, path, token):
         raise RuntimeError(f"上传失败 {name}: {proc.stderr[-500:]}")
     try:
         resp = json.loads(proc.stdout)
-        if resp.get("size") != size:
-            raise RuntimeError(
-                f"上传大小校验不符 {name}: {resp.get('size')} != {size}"
-            )
     except json.JSONDecodeError:
         raise RuntimeError(f"上传响应非 JSON: {proc.stdout[:300]}")
+    if resp.get("size") == size:
+        return
+    # curl 不加 -f 时 HTTP 错误也会返回 0：识别已存在/已入库的情况，
+    # 其余交给文件级复核（uploaded_assets 重新拉取列表+size 校对）
+    msg = str(resp.get("message") or "")
+    if "already_exists" in msg:
+        return
+    if resp.get("id") and resp.get("state", "uploaded") == "uploaded":
+        return
+    raise RuntimeError(f"上传失败 {name}: resp={proc.stdout[:300]}")
 
 
 def upload_asset_resilient(repo, release, name, path, token):
