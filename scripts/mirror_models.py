@@ -263,6 +263,18 @@ def existing_assets(release, token):
     return assets
 
 
+def uploaded_assets(release, token):
+    """仅返回 state=uploaded 的 asset（未完成的残留不计入）"""
+    return {
+        n: a for n, a in existing_assets(release, token).items()
+        if a.get("state", "uploaded") == "uploaded"
+    }
+
+
+def delete_asset(repo, asset, token):
+    http_json(f"{GH_API}/repos/{repo}/releases/assets/{asset['id']}", token, "DELETE")
+
+
 def upload_asset(upload_url, name, path, token):
     size = os.path.getsize(path)
     cmd = [
@@ -350,8 +362,7 @@ def main():
         "每个 `<model>__<filename>.partNNN` 对应原始文件 `<filename>`。\n"
     )
     release = ensure_release(args.repo, tag, f"LLM4Decompile {model_name} weights", body, args.token)
-    upload_url = release["upload_url"].split("{")[0]
-    have_assets = existing_assets(release, args.token)
+    have_assets = uploaded_assets(release, args.token)
 
     manifest_path = os.path.join(args.workdir, "..", f"{model_name}.manifest.json")
     manifest_path = os.path.abspath(manifest_path)
@@ -371,7 +382,11 @@ def main():
         # 如果该文件所有分卷都已上传，跳过
         if filename in done_files:
             prev = done_files[filename]
-            if all(p["name"] in have_assets for p in prev.get("parts", [])):
+            prev_parts = prev.get("parts", [])
+            if prev_parts and all(
+                p["name"] in have_assets and have_assets[p["name"]].get("size") == p["size"]
+                for p in prev_parts
+            ):
                 log("  已完整上传，跳过")
                 continue
 
@@ -419,9 +434,13 @@ def main():
                     "sha256": h.hexdigest(),
                     "path": ppath,
                 })
-                if pname in have_assets:
+                remote = have_assets.get(pname)
+                if remote and remote.get("size") == psize:
                     log(f"  = 已上传 {pname}")
                 else:
+                    if remote:
+                        log(f"  [warn] {pname} 远端大小不符（{remote.get('size')} != {psize}），删除后重传")
+                        delete_asset(args.repo, remote, args.token)
                     log(f"  ↑ {pname} ({psize/1e6:.0f}MB)")
                     upload_asset_resilient(args.repo, release, pname, ppath, args.token)
                 if not args.keep_local:
@@ -431,6 +450,15 @@ def main():
 
         if not args.keep_local:
             os.remove(src)
+
+        # 上传后重新拉取远端列表复核，防止 asset 未真正落库
+        fresh = uploaded_assets(release, args.token)
+        bad = [
+            p["name"] for p in parts
+            if p["name"] not in fresh or fresh[p["name"]].get("size") != p["size"]
+        ]
+        if bad:
+            raise RuntimeError(f"上传后校验失败，缺失/大小不符分卷: {bad}；请重跑本命令补传")
 
         done_files[filename] = {
             "filename": filename,
@@ -446,7 +474,11 @@ def main():
 
     # 上传 manifest
     mname = f"{model_name}.manifest.json"
-    if mname not in have_assets:
+    msize = os.path.getsize(manifest_path)
+    mremote = have_assets.get(mname)
+    if not mremote or mremote.get("size") != msize:
+        if mremote:
+            delete_asset(args.repo, mremote, args.token)
         upload_asset_resilient(args.repo, release, mname, manifest_path, args.token)
         log(f"↑ {mname}")
     log(f"\n✓ {model_name} 全部完成: {release['html_url']}")
