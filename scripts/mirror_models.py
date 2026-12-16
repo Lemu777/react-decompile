@@ -42,7 +42,7 @@ def log(*a):
 
 
 def http_json(url, token=None, method="GET", data=None):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "mirror-models"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Mozilla/5.0"}
     if token:
         headers["Authorization"] = f"token {token}"
     body = json.dumps(data).encode() if data is not None else None
@@ -74,7 +74,7 @@ def hf_list_files(repo):
 
 def hf_head_size(endpoint, repo, filename):
     url = f"{endpoint}/{repo}/resolve/main/{filename}"
-    req = urllib.request.Request(url, method="HEAD")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}, method="HEAD")
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return int(r.headers.get("Content-Length", 0))
@@ -89,7 +89,7 @@ def download_resumable(url, dest, expected_size):
         have = os.path.getsize(dest) if os.path.exists(dest) else 0
         if expected_size and have == expected_size:
             return have
-        headers = {"User-Agent": "mirror-models"}
+        headers = {"User-Agent": "Mozilla/5.0"}
         if have:
             headers["Range"] = f"bytes={have}-"
         req = urllib.request.Request(url, headers=headers)
