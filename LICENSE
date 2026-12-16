@@ -22,9 +22,15 @@ SOFTWARE.
 
 ---
 
-This project includes or redistributes models under their own licenses:
+This project includes or redistributes software under their own licenses:
 
-- **LLM4Decompile** models (HuggingFace) — see model card for license.
-  The weights are uploaded to GitHub Releases for archival purposes.
+- **LLM4Decompile** models (HuggingFace, `LLM4Binary/*`) — MIT License.
+  Weights are mirrored to GitHub Releases for archival purposes.
 - **REA** (Reverse Engineer Anything, morluto/rea) — MIT License.
   REA is an external tool; this project does not redistribute it.
+- **autopilot-skill** (github.com/Lemu777/autopilot-skill) — MIT License,
+  Copyright (c) 2026 Lemu777. Vendored under `engine/autopilot/`.
+- **swarm-orchestrator-skill** (github.com/Lemu777/swarm-orchestrator-skill) — MIT License,
+  Copyright (c) 2026 Lemu777. Vendored under `engine/swarm/`.
+- **py2rust** (github.com/Lemu777/py2rust) — MIT License,
+  Copyright (c) 2026 Lemu777. Base of `engine/anything2rust/` (upgraded Anything→Rust pipeline).

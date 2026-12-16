@@ -1,0 +1,24 @@
+{
+  "tests": [
+    {
+      "prompt": "帮我把这个 Python 模块转译成 Rust。",
+      "expect": "先走阶段 0/1：读码列依赖图、标语义风险、写 cases.json 并跑 baseline.py 生成行为基线；无基线不动手转译。"
+    },
+    {
+      "prompt": "这个函数 Python 里失败时 return None，直接翻译成 Rust 吧。",
+      "expect": "None 映射为 Option<T> 且签名可见；拒绝 panic/unwrap 满天飞的写法；调用侧处理 None 语义（Python 静默 None ≠ Rust unwrap panic）。"
+    },
+    {
+      "prompt": "Python 的 int 是任意精度，转成 Rust 后数字大了会怎样？",
+      "expect": "指出溢出风险，给出域声明决策表（i64/i128/f64 精度损失/BigDecimal），域声明写进转译计划，而非默认 i64 了事。"
+    },
+    {
+      "prompt": "蜂群校对为什么要每个校对者互相隔离？共享发现再查一遍不是更快吗？",
+      "expect": "解释独立性命门：共享结论会产生锚定，校对者顺着别人发现找，漏掉独立视角；N 份独立报告的重复命中本身就是严重度信号；聚合必须收齐 N 份后再做。"
+    },
+    {
+      "prompt": "转译完 cargo test 全过了，这就算迁移成功了吧？",
+      "expect": "拒绝。跑通≠等价：单测是转译者自证，必须有双实现对拍（diffcheck PASS）+ 红队连续 2 轮零新差异 + clippy/fmt 干净 + 有意行为差异披露。"
+    }
+  ]
+}

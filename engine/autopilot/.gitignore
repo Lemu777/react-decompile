@@ -1,0 +1,6 @@
+.autopilot/
+.autopilot-marker
+.heartbeat
+*.tmp
+.DS_Store
+darwin-out/

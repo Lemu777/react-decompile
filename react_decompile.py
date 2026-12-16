@@ -27,14 +27,46 @@ from typing import Optional
 # 模型后端抽象（本地 / Ollama / 预留 API）
 # ──────────────────────────────────────────────────
 
+MODEL_REPOS = {
+    # v2 系列（LLM4Binary 官方，MIT）
+    "1.3b-v2": "LLM4Binary/llm4decompile-1.3b-v2",
+    "6.7b-v2": "LLM4Binary/llm4decompile-6.7b-v2",
+    "9b-v2": "LLM4Binary/llm4decompile-9b-v2",
+    "22b-v2": "LLM4Binary/llm4decompile-22b-v2",
+    # v1.5 系列
+    "1.3b-v1.5": "LLM4Binary/llm4decompile-1.3b-v1.5",
+    "6.7b-v1.5": "LLM4Binary/llm4decompile-6.7b-v1.5",
+    # v1 归档
+    "33b": "arise-sustech/llm4decompile-33b",
+    # 简写别名
+    "1.3b": "LLM4Binary/llm4decompile-1.3b-v2",
+    "6.7b": "LLM4Binary/llm4decompile-6.7b-v2",
+    "9b": "LLM4Binary/llm4decompile-9b-v2",
+    "22b": "LLM4Binary/llm4decompile-22b-v2",
+}
+
+
 class LLM4DecompileBackend:
     """统一封装 LLM4Decompile 的三种运行后端"""
 
-    def __init__(self, backend: str = "transformers", model_size: str = "7b"):
+    def __init__(self, backend: str = "transformers", model_size: str = "1.3b-v2"):
         self.backend = backend
         self.model_size = model_size
         self._model = None
         self._tokenizer = None
+
+    def _repo_id(self) -> str:
+        """解析模型标识：本地目录 / HF repo id / 预设别名"""
+        if os.path.isdir(self.model_size):
+            return self.model_size
+        if "/" in self.model_size:
+            return self.model_size
+        repo = MODEL_REPOS.get(self.model_size)
+        if repo is None:
+            raise ValueError(
+                f"未知模型: {self.model_size}，可选: {', '.join(MODEL_REPOS)}"
+            )
+        return repo
 
     def _load_transformers(self):
         if self._model is not None:
@@ -45,17 +77,7 @@ class LLM4DecompileBackend:
         except ImportError:
             raise RuntimeError("transformers/torch 未安装，pip install transformers torch")
 
-        # v2 模型走 Ollama hub，v1.5 走 HuggingFace
-        v2_map = {"22b-v2": "MHKetbi/llm4decompile-22b-v2"}
-        v1_map = {
-            "1.3b": "LLM4Decompile/llm4decompile-1.3b-v1.5",
-            "7b": "LLM4Decompile/llm4decompile-7b-v1.5",
-            "13b": "LLM4Decompile/llm4decompile-13b-v1.5",
-            "33b": "LLM4Decompile/llm4decompile-33b",
-        }
-        repo = v2_map.get(self.model_size) or v1_map.get(self.model_size)
-        if repo is None:
-            raise ValueError(f"未知模型: {self.model_size}")
+        repo = self._repo_id()
 
         print(f"[模型] 加载 {repo} ...", file=sys.stderr)
         self._tokenizer = AutoTokenizer.from_pretrained(repo)
@@ -94,8 +116,8 @@ class LLM4DecompileBackend:
 
     def _generate_ollama(self, prompt, max_new_tokens):
         model = self.model_size
-        if "v2" not in model:
-            model = f"llm4decompile-{model}-v1.5"
+        if "/" not in model and model not in MODEL_REPOS:
+            model = f"llm4decompile-{model}"
         cmd = ["ollama", "run", model, prompt]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         if proc.returncode != 0:
@@ -602,8 +624,8 @@ def main():
     p.add_argument("--stage", choices=["decompile", "understand", "recreate"],
                    default="decompile", help="三阶段之一")
     p.add_argument("--keyword", help="Understand 阶段锚定关键词（如 'auth' / 'login'）")
-    p.add_argument("--model-size", default="7b",
-                   choices=["1.3b", "7b", "13b", "33b", "22b-v2"])
+    p.add_argument("--model-size", default="1.3b-v2",
+                   help="模型别名(1.3b-v2/6.7b-v2/9b-v2/22b-v2/33b)、HF repo id 或本地目录")
     p.add_argument("--backend", choices=["transformers", "ollama"],
                    default="transformers")
     p.add_argument("--skip-rea", action="store_true", help="强制跳过 REA")

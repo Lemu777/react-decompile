@@ -1,0 +1,46 @@
+[
+  {"name": "fdm/pos",      "call": {"func": "floor_div_mod", "args": [7, 2]}},
+  {"name": "fdm/neg-dividend", "call": {"func": "floor_div_mod", "args": [-7, 2]}},
+  {"name": "fdm/neg-divisor",  "call": {"func": "floor_div_mod", "args": [7, -2]}},
+  {"name": "fdm/both-neg",     "call": {"func": "floor_div_mod", "args": [-7, -2]}},
+  {"name": "fdm/exact",        "call": {"func": "floor_div_mod", "args": [-8, 2]}},
+  {"name": "fdm/zero",         "call": {"func": "floor_div_mod", "args": [5, 0]}},
+
+  {"name": "mean/basic",   "call": {"func": "mean", "args": [[1, 2, 3, 4]]}},
+  {"name": "mean/floats",  "call": {"func": "mean", "args": [[0.1, 0.2, 0.3]]}},
+  {"name": "mean/empty",   "call": {"func": "mean", "args": [[]]}},
+  {"name": "mean/negs",    "call": {"func": "mean", "args": [[-3, -4]]}},
+
+  {"name": "cls/zero",     "call": {"func": "classify", "args": [0]}},
+  {"name": "cls/neg",      "call": {"func": "classify", "args": [-5]}},
+  {"name": "cls/even",     "call": {"func": "classify", "args": [42]}},
+  {"name": "cls/odd",      "call": {"func": "classify", "args": [7]}},
+
+  {"name": "ws/ascii",     "call": {"func": "word_stats", "args": ["hello rust world"]}},
+  {"name": "ws/unicode",   "call": {"func": "word_stats", "args": ["中文 测试 data 🚀🚀"]}},
+  {"name": "ws/empty",     "call": {"func": "word_stats", "args": ["   "]}},
+  {"name": "ws/one",       "call": {"func": "word_stats", "args": ["singleton"]}},
+
+  {"name": "rk/basic",     "call": {"func": "ranked", "args": [{"alice": 90, "bob": 85, "carol": 90}]}},
+  {"name": "rk/empty",     "call": {"func": "ranked", "args": [{}]}},
+  {"name": "rk/tie",       "call": {"func": "ranked", "args": [{"x": 1, "a": 1, "m": 1}]}},
+
+  {"name": "rs/basic",     "call": {"func": "running_sum", "args": [[1, 2, 3, 4]]}},
+  {"name": "rs/negs",      "call": {"func": "running_sum", "args": [[5, -5, 10, -10]]}},
+  {"name": "rs/empty",     "call": {"func": "running_sum", "args": [[]]}},
+
+  {"name": "pp/ok",        "call": {"func": "parse_port", "args": ["8080"]}},
+  {"name": "pp/zero",      "call": {"func": "parse_port", "args": ["0"]}},
+  {"name": "pp/notnum",    "call": {"func": "parse_port", "args": ["abc"]}},
+  {"name": "pp/range",     "call": {"func": "parse_port", "args": ["99999"]}},
+  {"name": "pp/space",     "call": {"func": "parse_port", "args": [" 42 "]}},
+  {"name": "pp/floatstr",  "call": {"func": "parse_port", "args": ["80.5"]}},
+
+  {"name": "hn/yes",       "call": {"func": "has_negative", "args": [[1, -2, 3]]}},
+  {"name": "hn/no",        "call": {"func": "has_negative", "args": [[1, 2, 3]]}},
+  {"name": "hn/empty",     "call": {"func": "has_negative", "args": [[]]}},
+
+  {"name": "avgd/basic",   "call": {"func": "average_default", "args": [[1, 2, 3]]}},
+  {"name": "avgd/empty",   "call": {"func": "average_default", "args": [[]]}},
+  {"name": "avgd/seeded",  "call": {"func": "average_default", "args": [[4, 4]], "kwargs": {"acc": 4.0}}}
+]

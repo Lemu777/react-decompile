@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""
+把 LLM4Decompile 权重从 HuggingFace 镜像到 GitHub Releases（分卷，单卷 ≤ 1.9GB）。
+支持断点续传、幂等重跑、上传后清理本地分卷。
+
+用法:
+  export GH_TOKEN=ghp_xxx
+  python scripts/mirror_models.py --model 1.3b-v2 \
+      --repo Lemu777/react-decompile
+
+分卷还原（用户侧，在解压目录）:
+  cat <model>__<filename>.part* > <filename>
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+MODEL_REPOS = {
+    "1.3b-v2": "LLM4Binary/llm4decompile-1.3b-v2",
+    "6.7b-v2": "LLM4Binary/llm4decompile-6.7b-v2",
+    "9b-v2": "LLM4Binary/llm4decompile-9b-v2",
+    "22b-v2": "LLM4Binary/llm4decompile-22b-v2",
+    "1.3b-v1.5": "LLM4Binary/llm4decompile-1.3b-v1.5",
+    "6.7b-v1.5": "LLM4Binary/llm4decompile-6.7b-v1.5",
+    "33b": "arise-sustech/llm4decompile-33b",
+}
+
+HF_ENDPOINT = os.environ.get("HF_ENDPOINT", "https://hf-mirror.com").rstrip("/")
+GH_API = "https://api.github.com"
+DEFAULT_SPLIT = 1900 * 1024 * 1024  # 1.9GB < GitHub 2GB asset 上限
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def http_json(url, token=None, method="GET", data=None):
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "mirror-models"}
+    if token:
+        headers["Authorization"] = f"token {token}"
+    body = json.dumps(data).encode() if data is not None else None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else {}
+
+
+def hf_list_files(repo):
+    """返回 [(filename, size)]，优先带 blobs 的真实大小"""
+    for endpoint in (HF_ENDPOINT, "https://huggingface.co"):
+        url = f"{endpoint}/api/models/{repo}?blobs=true"
+        try:
+            d = http_json(url)
+            files = []
+            for s in d.get("siblings", []):
+                size = s.get("size")
+                if size is None:
+                    size = hf_head_size(endpoint, repo, s["rfilename"])
+                files.append((s["rfilename"], size or 0))
+            return endpoint, files
+        except Exception as e:
+            log(f"[warn] {url} 失败: {e}")
+    raise RuntimeError(f"无法获取 {repo} 文件列表")
+
+
+def hf_head_size(endpoint, repo, filename):
+    url = f"{endpoint}/{repo}/resolve/main/{filename}"
+    req = urllib.request.Request(url, method="HEAD")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return int(r.headers.get("Content-Length", 0))
+    except Exception:
+        return 0
+
+
+def download_resumable(url, dest, expected_size):
+    """断点续传下载；返回本地文件大小"""
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    for attempt in range(1, 11):
+        have = os.path.getsize(dest) if os.path.exists(dest) else 0
+        if expected_size and have == expected_size:
+            return have
+        headers = {"User-Agent": "mirror-models"}
+        if have:
+            headers["Range"] = f"bytes={have}-"
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                mode = "ab" if have and r.status == 206 else "wb"
+                if mode == "wb":
+                    have = 0
+                log(f"  ↓ {os.path.basename(dest)} 从 {have/1e6:.1f}MB 开始")
+                with open(dest, mode) as f:
+                    last = time.time()
+                    while True:
+                        chunk = r.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        have += len(chunk)
+                        if time.time() - last > 30:
+                            log(f"    ... {have/1e6:.0f}MB / {expected_size/1e6:.0f}MB")
+                            last = time.time()
+        except Exception as e:
+            log(f"  [warn] 下载中断(attempt {attempt}): {e}")
+            time.sleep(min(5 * attempt, 30))
+            continue
+
+        have = os.path.getsize(dest)
+        if expected_size and have < expected_size:
+            time.sleep(3)
+            continue
+        return have
+    raise RuntimeError(f"下载失败: {url}")
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(4 * 1024 * 1024), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def split_file(path, part_dir, prefix, part_size):
+    """把文件切成若干分卷，返回 [(part_path, part_name, size, sha256)]"""
+    os.makedirs(part_dir, exist_ok=True)
+    parts = []
+    idx = 0
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(part_size)
+            if not chunk:
+                break
+            pname = f"{prefix}.part{idx:03d}"
+            ppath = os.path.join(part_dir, pname)
+            with open(ppath, "wb") as out:
+                out.write(chunk)
+            parts.append({
+                "name": pname,
+                "size": len(chunk),
+                "sha256": sha256_of(ppath),
+                "path": ppath,
+            })
+            idx += 1
+    return parts
+
+
+def ensure_release(repo, tag, title, body, token):
+    url = f"{GH_API}/repos/{repo}/releases/tags/{tag}"
+    try:
+        rel = http_json(url, token)
+        log(f"[release] 已存在: {rel['html_url']}")
+        return rel
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    rel = http_json(
+        f"{GH_API}/repos/{repo}/releases", token, "POST",
+        {"tag_name": tag, "name": title, "body": body, "draft": False},
+    )
+    log(f"[release] 创建: {rel['html_url']}")
+    return rel
+
+
+def existing_assets(release, token):
+    assets = {}
+    base = release["assets_url"]
+    page = 1
+    while True:
+        batch = http_json(f"{base}?per_page=100&page={page}", token)
+        if not batch:
+            break
+        for a in batch:
+            assets[a["name"]] = a
+        if len(batch) < 100:
+            break
+        page += 1
+    return assets
+
+
+def upload_asset(upload_url, name, path, token):
+    size = os.path.getsize(path)
+    cmd = [
+        "curl", "-sS", "--retry", "5", "--retry-delay", "3",
+        "-X", "POST",
+        "-H", f"Authorization: token {token}",
+        "-H", "Content-Type: application/octet-stream",
+        "--data-binary", f"@{path}",
+        f"{upload_url}?name={name}",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"上传失败 {name}: {proc.stderr[-500:]}")
+    try:
+        resp = json.loads(proc.stdout)
+        if resp.get("size") != size:
+            raise RuntimeError(
+                f"上传大小校验不符 {name}: {resp.get('size')} != {size}"
+            )
+    except json.JSONDecodeError:
+        raise RuntimeError(f"上传响应非 JSON: {proc.stdout[:300]}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True, help="别名或组织/模型")
+    ap.add_argument("--repo", default="Lemu777/react-decompile")
+    ap.add_argument("--token", default=os.environ.get("GH_TOKEN", ""))
+    ap.add_argument("--split-mb", type=int, default=DEFAULT_SPLIT // (1024 * 1024))
+    ap.add_argument("--workdir", default="./mirror_work")
+    ap.add_argument("--skip-files", default="", help="逗号分隔的要跳过的文件名")
+    ap.add_argument("--keep-local", action="store_true")
+    args = ap.parse_args()
+
+    if not args.token:
+        sys.exit("缺少 GH_TOKEN")
+
+    hf_repo = MODEL_REPOS.get(args.model, args.model)
+    model_name = args.model.split("/")[-1]
+    tag = f"models-{model_name}"
+    part_size = args.split_mb * 1024 * 1024
+    skip = {s for s in args.skip_files.split(",") if s}
+
+    endpoint, files = hf_list_files(hf_repo)
+    files = [(f, s) for f, s in files if f not in skip]
+    total = sum(s for _, s in files)
+    log(f"[{model_name}] {len(files)} 文件, 合计 {total/1e9:.2f}GB, endpoint={endpoint}")
+
+    body = (
+        f"LLM4Decompile `{model_name}` 权重镜像（上游 `{hf_repo}`，MIT 协议）。\n\n"
+        f"共 {len(files)} 个原始文件，按 ≤{args.split_mb}MB 分卷。\n\n"
+        "还原方法：\n"
+        "```bash\n"
+        f"gh release download {tag} -R {args.repo} -D ./parts\n"
+        "cd parts\n"
+        f"# 对每个原始文件：合并同名分卷\n"
+        "for f in *.part000; do base=${f%.part000}; cat ${base}.part* > ../${base}; done\n"
+        "```\n"
+        "每个 `<model>__<filename>.partNNN` 对应原始文件 `<filename>`。\n"
+    )
+    release = ensure_release(args.repo, tag, f"LLM4Decompile {model_name} weights", body, args.token)
+    upload_url = release["upload_url"].split("{")[0]
+    have_assets = existing_assets(release, args.token)
+
+    manifest_path = os.path.join(args.workdir, "..", f"{model_name}.manifest.json")
+    manifest_path = os.path.abspath(manifest_path)
+    manifest = {"model": model_name, "hf_repo": hf_repo, "files": []}
+    if os.path.exists(manifest_path):
+        try:
+            manifest = json.load(open(manifest_path))
+        except Exception:
+            pass
+    done_files = {m["filename"]: m for m in manifest.get("files", [])}
+
+    for filename, size in files:
+        safe = filename.replace("/", "__")
+        prefix = f"{model_name}__{safe}"
+        log(f"\n=== {filename} ({size/1e9:.2f}GB) ===")
+
+        # 如果该文件所有分卷都已上传，跳过
+        if filename in done_files:
+            prev = done_files[filename]
+            if all(p["name"] in have_assets for p in prev.get("parts", [])):
+                log("  已完整上传，跳过")
+                continue
+
+        src = os.path.join(args.workdir, "downloads", safe)
+        url = f"{endpoint}/{hf_repo}/resolve/main/{filename}"
+        # 如已下载完整直接复用
+        if not (os.path.exists(src) and (size == 0 or os.path.getsize(src) == size)):
+            download_resumable(url, src, size)
+
+        log("  分卷中...")
+        parts = split_file(src, os.path.join(args.workdir, "parts"), prefix, part_size)
+        log(f"  {len(parts)} 卷")
+
+        for p in parts:
+            if p["name"] in have_assets:
+                log(f"  = 已上传 {p['name']}")
+            else:
+                log(f"  ↑ {p['name']} ({p['size']/1e6:.0f}MB)")
+                upload_asset(upload_url, p["name"], p["path"], args.token)
+            if not args.keep_local:
+                os.remove(p["path"])
+
+        if not args.keep_local:
+            os.remove(src)
+
+        done_files[filename] = {
+            "filename": filename,
+            "size": size,
+            "parts": [{k: p[k] for k in ("name", "size", "sha256")} for p in parts],
+        }
+        manifest["files"] = list(done_files.values())
+        with open(manifest_path, "w") as f:
+            json.dump(manifest, f, indent=2, ensure_ascii=False)
+
+        log(f"  完成 {filename}")
+
+    # 上传 manifest
+    mname = f"{model_name}.manifest.json"
+    if mname not in have_assets:
+        upload_asset(upload_url, mname, manifest_path, args.token)
+        log(f"↑ {mname}")
+    log(f"\n✓ {model_name} 全部完成: {release['html_url']}")
+
+
+if __name__ == "__main__":
+    main()
