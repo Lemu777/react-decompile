@@ -423,7 +423,7 @@ def main():
                     log(f"  = 已上传 {pname}")
                 else:
                     log(f"  ↑ {pname} ({psize/1e6:.0f}MB)")
-                    upload_asset_resilient(repo, release, pname, ppath, args.token)
+                    upload_asset_resilient(args.repo, release, pname, ppath, args.token)
                 if not args.keep_local:
                     os.remove(ppath)
                 idx += 1
@@ -447,7 +447,7 @@ def main():
     # 上传 manifest
     mname = f"{model_name}.manifest.json"
     if mname not in have_assets:
-        upload_asset(upload_url, mname, manifest_path, args.token)
+        upload_asset_resilient(args.repo, release, mname, manifest_path, args.token)
         log(f"↑ {mname}")
     log(f"\n✓ {model_name} 全部完成: {release['html_url']}")
 
