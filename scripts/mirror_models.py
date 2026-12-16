@@ -292,7 +292,7 @@ def upload_asset_resilient(repo, release, name, path, token):
     last = None
     for attempt in range(1, 4):
         try:
-            upload_asset(release["upload_url"], name, path, token)
+            upload_asset(release["upload_url"].split("{")[0], name, path, token)
             return
         except Exception as e:
             last = e
