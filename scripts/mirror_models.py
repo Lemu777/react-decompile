@@ -230,30 +230,6 @@ def sha256_of(path):
     return h.hexdigest()
 
 
-def split_file(path, part_dir, prefix, part_size):
-    """把文件切成若干分卷，返回 [(part_path, part_name, size, sha256)]"""
-    os.makedirs(part_dir, exist_ok=True)
-    parts = []
-    idx = 0
-    with open(path, "rb") as f:
-        while True:
-            chunk = f.read(part_size)
-            if not chunk:
-                break
-            pname = f"{prefix}.part{idx:03d}"
-            ppath = os.path.join(part_dir, pname)
-            with open(ppath, "wb") as out:
-                out.write(chunk)
-            parts.append({
-                "name": pname,
-                "size": len(chunk),
-                "sha256": sha256_of(ppath),
-                "path": ppath,
-            })
-            idx += 1
-    return parts
-
-
 def ensure_release(repo, tag, title, body, token):
     url = f"{GH_API}/repos/{repo}/releases/tags/{tag}"
     try:
@@ -387,18 +363,36 @@ def main():
                 raise RuntimeError(f"sha256 校验失败 {filename}: {got} != {want_sha}")
             log("  sha256 校验通过")
 
-        log("  分卷中...")
-        parts = split_file(src, os.path.join(args.workdir, "parts"), prefix, part_size)
+        log("  分卷上传中...")
+        parts = []
+        part_dir = os.path.join(args.workdir, "parts")
+        os.makedirs(part_dir, exist_ok=True)
+        idx = 0
+        with open(src, "rb") as f:
+            while True:
+                chunk = f.read(part_size)
+                if not chunk:
+                    break
+                pname = f"{prefix}.part{idx:03d}"
+                ppath = os.path.join(part_dir, pname)
+                with open(ppath, "wb") as out:
+                    out.write(chunk)
+                psize = len(chunk)
+                parts.append({
+                    "name": pname,
+                    "size": psize,
+                    "sha256": sha256_of(ppath),
+                    "path": ppath,
+                })
+                if pname in have_assets:
+                    log(f"  = 已上传 {pname}")
+                else:
+                    log(f"  ↑ {pname} ({psize/1e6:.0f}MB)")
+                    upload_asset(upload_url, pname, ppath, args.token)
+                if not args.keep_local:
+                    os.remove(ppath)
+                idx += 1
         log(f"  {len(parts)} 卷")
-
-        for p in parts:
-            if p["name"] in have_assets:
-                log(f"  = 已上传 {p['name']}")
-            else:
-                log(f"  ↑ {p['name']} ({p['size']/1e6:.0f}MB)")
-                upload_asset(upload_url, p["name"], p["path"], args.token)
-            if not args.keep_local:
-                os.remove(p["path"])
 
         if not args.keep_local:
             os.remove(src)
