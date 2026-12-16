@@ -1,0 +1,41 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# 大文件 → 用 GitHub Release
+models/
+*.safetensors
+*.bin
+*.pt
+*.ckpt
+
+# REA / Hopper 产物
+*.hop
+*.idb
+*.i64
+
+# 运行输出
+react_decompile_out/
+.wip/
+tmp/
+temp/
+
+# 环境
+.env
+.env.local
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 凭证
+.token
+gh_token*
