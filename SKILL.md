@@ -154,11 +154,11 @@ MCP 注册 `.trae/mcp.json`：
 | `9b-v2` | `LLM4Binary/llm4decompile-9b-v2` | 4096 | 17.7 GB | 高精度 |
 | `22b-v2` | `LLM4Binary/llm4decompile-22b-v2` | 4096 | 44.5 GB | 最高精度 |
 | `1.3b-v1.5` / `6.7b-v1.5` | `LLM4Binary/llm4decompile-*-v1.5` | 2048 | 2.7/13.5 GB | 旧版 |
-| `33b` | `arise-sustech/llm4decompile-33b` | 2048 | 133 GB | v1 归档 |
+| `33b` | `arise-sustech/llm4decompile-33b` | 2048 | 66.7 GB（仅 safetensors） | v1 归档 |
 
 - **End**：x86_64 汇编 → C；**Ref**：Ghidra/REA/IDA 伪代码 → 润色 C
 - 接入：`react_decompile.py` 的 `LLM4DecompileBackend`（transformers / Ollama）
-- **离线权重镜像**：本仓库 Releases `models-<模型名>`，按 ≤1.9GB 分卷；用 `scripts/mirror_models.py` 生成/续传。还原：
+- **离线权重镜像**：7 个模型均已镜像到本仓库 Releases `models-<模型名>`（各含 `<模型名>.manifest.json` 校验 sha256），按 ≤1.9GB 分卷；用 `scripts/mirror_models.py` 生成/续传。还原：
 ```bash
 gh release download models-1.3b-v2 -R Lemu777/react-decompile -D ./parts
 cd parts && for f in *.part000; do b=${f%.part000}; cat ${b}.part* > ../${b}; done

@@ -34,10 +34,14 @@ python3 react_decompile.py --binary ./target --stage understand --keyword auth
 | `1.3b-v2` | `LLM4Binary/llm4decompile-1.3b-v2` | 2.69 GB | [models-1.3b-v2](https://github.com/Lemu777/react-decompile/releases/tag/models-1.3b-v2) |
 | `6.7b-v2` | `LLM4Binary/llm4decompile-6.7b-v2` | 13.48 GB | [models-6.7b-v2](https://github.com/Lemu777/react-decompile/releases/tag/models-6.7b-v2) |
 | `9b-v2` | `LLM4Binary/llm4decompile-9b-v2` | 17.66 GB | [models-9b-v2](https://github.com/Lemu777/react-decompile/releases/tag/models-9b-v2) |
-| `22b-v2` | `LLM4Binary/llm4decompile-22b-v2` | 44.50 GB | 待镜像 |
+| `22b-v2` | `LLM4Binary/llm4decompile-22b-v2` | 44.50 GB | [models-22b-v2](https://github.com/Lemu777/react-decompile/releases/tag/models-22b-v2) |
 | `1.3b-v1.5` | `LLM4Binary/llm4decompile-1.3b-v1.5` | 2.69 GB | [models-1.3b-v1.5](https://github.com/Lemu777/react-decompile/releases/tag/models-1.3b-v1.5) |
 | `6.7b-v1.5` | `LLM4Binary/llm4decompile-6.7b-v1.5` | 13.48 GB | [models-6.7b-v1.5](https://github.com/Lemu777/react-decompile/releases/tag/models-6.7b-v1.5) |
-| `33b` | `arise-sustech/llm4decompile-33b` | 133.37 GB | 待镜像 |
+| `33b` | `arise-sustech/llm4decompile-33b` | 66.69 GB（仅 safetensors） | [models-33b](https://github.com/Lemu777/react-decompile/releases/tag/models-33b) |
+
+> `33b` 上游同时提供 `model-*.safetensors` 与 `pytorch_model-*.bin` 两份同权重文件（各 66.7GB）。
+> 镜像只含 safetensors（transformers 默认加载格式）；`.bin` 旧格式可从上游获取。
+> 全部 7 个模型合计 202.7 GB，分 7 个 Release，每个含 `<模型名>.manifest.json`（原始文件/分卷的 sha256 与大小）。
 
 还原分卷（以 `models-1.3b-v2` 为例）：
 
