@@ -1,6 +1,7 @@
 ---
 name: "react-decompile"
-description: "ReAct × REA × LLM4Decompile 五层逆向引擎，交付优先 Rust 实现。Invoke for reverse engineering binaries/apps/websites, decompile, understand control flow, port/recreate features in Rust."
+version: "1.1.0"
+description: "ReAct × REA × LLM4Decompile 五层逆向引擎，交付优先 Rust 实现；内置 Unlimited-SVG 子模块做图像→可编辑 SVG。Invoke for reverse engineering binaries/apps/websites, decompile, understand control flow, port/recreate features in Rust, or trace images/diagrams/screenshots into editable SVG."
 ---
 
 # ReAct × REA × LLM4Decompile — 五层逆向引擎（Rust 优先交付）
@@ -29,6 +30,7 @@ description: "ReAct × REA × LLM4Decompile 五层逆向引擎，交付优先 Ru
 │   │ REA (42工具·Hopper MCP)│   │ LLM4Decompile (End/Ref)    │  │
 │   │ macOS + Hopper 时启用   │   │ 其他平台/纯汇编/伪代码润色    │  │
 │   └───────────────────────┘   └───────────────────────────┘  │
+│   └ Unlimited-SVG 子模块：图像 → 可编辑 SVG (engine/unlimited_svg)│
 ├──────────────────────────────────────────────────────────────┤
 │ L4  Rust 交付层  (engine/anything2rust)  ★ 默认交付物              │
 │     行为基线 → 逐块转译 → clippy 零告警 → 红蓝对拍 → cargo test │
@@ -41,6 +43,7 @@ description: "ReAct × REA × LLM4Decompile 五层逆向引擎，交付优先 Ru
 | **ReAct** | "下一步做什么？" | `react_decompile.py` | 无 |
 | **Swarm** | "哪些活能并行、谁干什么？" | `engine/swarm/` | 宿主 Agent 工具 |
 | **REA / LLM4Decompile** | "这个函数是什么？汇编怎么变 C？" | 外部 CLI/模型 | Hopper 或 GPU/Ollama |
+| **Unlimited-SVG** | "把这张图/界面/图表变成可编辑 SVG？" | `engine/unlimited_svg/` | CUDA GPU 或 vLLM |
 | **anything2rust / Rust** | "如何交付**行为等价**的 Rust 实现？" | `engine/anything2rust/` | cargo |
 
 ---
@@ -158,7 +161,7 @@ MCP 注册 `.trae/mcp.json`：
 
 - **End**：x86_64 汇编 → C；**Ref**：Ghidra/REA/IDA 伪代码 → 润色 C
 - 接入：`react_decompile.py` 的 `LLM4DecompileBackend`（transformers / Ollama）
-- **离线权重镜像**：7 个模型均已镜像到本仓库 Releases `models-<模型名>`（各含 `<模型名>.manifest.json` 校验 sha256），按 ≤1.9GB 分卷；用 `scripts/mirror_models.py` 生成/续传。还原：
+- **离线权重镜像**：7 个反编译模型 + `unlimited-svg` 均已镜像到本仓库 Releases `models-<模型名>`（各含 `<模型名>.manifest.json` 校验 sha256），按 ≤1.9GB 分卷；用 `scripts/mirror_models.py` 生成/续传。还原：
 ```bash
 gh release download models-1.3b-v2 -R Lemu777/react-decompile -D ./parts
 cd parts && for f in *.part000; do b=${f%.part000}; cat ${b}.part* > ../${b}; done
@@ -174,6 +177,22 @@ binary → REA 可用? ─是→ REA 主引擎（overview→定位→伪代码�
 多函数/批量 → Swarm 并行分域，每节点独立 ReAct
 迭代中：REA 伪代码差 → 喂 LLM4Decompile Ref；End 编译反复失败 → 重抽汇编/升模型
 ```
+
+### 4.4 Unlimited-SVG（图像 → 可编辑 SVG，内置子模块 `engine/unlimited_svg/`）
+
+vendored from [baidu/Unlimited-SVG](https://github.com/baidu/Unlimited-SVG) @ `0ec023b0`（MIT）；
+权重 `baidu/Unlimited-SVG` 6.69GB 已镜像为 Release [`models-unlimited-svg`](https://github.com/Lemu777/react-decompile/releases/tag/models-unlimited-svg)。
+
+```bash
+# 离线权重还原见 engine/unlimited_svg/README.md；推理：
+python3 engine/unlimited_svg/svg_trace.py input.png --model ./unlimited-svg --out output.svg
+python3 engine/unlimited_svg/svg_trace.py photo.jpg --model ./unlimited-svg --temperature 0.6 --out photo.svg
+python3 engine/unlimited_svg/svg_trace.py ui.png --backend vllm --server http://127.0.0.1:10000/v1 --out ui.svg
+```
+
+- 路由：图像/截图/图表/UI 稿 → SVG、或逆向中需要重建视觉资产时调用；默认 `--backend hf`（BF16 CUDA），无 GPU 用 vLLM 服务。
+- 温度：CAD/图表/文字密集 `0–0.3`（贪心确定性）；自然照片 `0.5–0.8`。
+- 门禁：输出必须抽出完整 `<svg>...</svg>` 且 XML 良构，否则非零退出并保留 `<out>.raw/output.txt` 供检查。
 
 ---
 
@@ -256,6 +275,7 @@ Rust 交付：计划→行为基线→逐块转译→clippy零告警→红蓝对
 | 4 | 沙箱内 verify 运行二进制禁联网 | 安全硬约束 |
 | 5 | **不承诺恢复原始源码**，只交付行为等价实现（默认 Rust） | REA + LLM4Decompile |
 | 6 | sub-skill 原仓库均 MIT（`engine/*/LICENSE`），本仓库整体 MIT | 版权合规 |
+| 7 | Unlimited-SVG 推理需 CUDA GPU（BF16）或 vLLM 服务；模型 6.69GB | HF model card |
 
 ---
 
@@ -269,3 +289,4 @@ Rust 交付：计划→行为基线→逐块转译→clippy零告警→红蓝对
 - "变成 Rust / port to Rust / 重写为 Rust / 移植到 Rust" → 直接走 §6 Rust 交付管线
 - "通宵搞定 / 不用问我 / 自己搞定 / 持续迭代" → 启用 L0 Autopilot 保活
 - "并行 / 多个子agent / 蜂群 / 批量处理" → 启用 L2 Swarm 编排
+- "图片转 SVG / 矢量化 / trace this image to SVG / 截图转SVG / 把图表导成SVG" → `engine/unlimited_svg/svg_trace.py`

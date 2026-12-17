@@ -21,6 +21,14 @@ import subprocess
 import sys
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
+
+
+def _read_version():
+    f = Path(__file__).resolve().parent / "VERSION"
+    return f.read_text(encoding="utf-8").strip() if f.exists() else "0.0.0"
+
+
+VERSION = _read_version()
 from typing import Optional
 
 # ──────────────────────────────────────────────────
@@ -617,6 +625,7 @@ class ReActDecompileAgent:
 
 def main():
     p = argparse.ArgumentParser(description="ReAct × REA × LLM4Decompile 五层逆向 Agent")
+    p.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     p.add_argument("--binary", help="目标二进制路径")
     p.add_argument("--asm", help="汇编文本文件")
     p.add_argument("--ghidra", help="Ghidra 伪代码文件")

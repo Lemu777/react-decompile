@@ -1,6 +1,7 @@
 # react-decompile
 
 > ReAct × REA × LLM4Decompile 五层逆向引擎 —— 逆向、理解、并用 **Rust** 重建任意软件的行为。
+> 内置 Unlimited-SVG 子模块（图像 → 可编辑 SVG）。当前版本见 [`VERSION`](VERSION)（v1.1.0），变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 五层架构
 
@@ -9,7 +10,7 @@
 | L0 | `engine/autopilot/` | 长程任务保活：检查点、续跑、每步落盘 |
 | L1 | `react_decompile.py` | ReAct 驱动循环（Thought → Action → Observation） |
 | L2 | `engine/swarm/` | 多 Agent 并行编排（DAG 分解 + 黑板 + 聚合门禁） |
-| L3 | REA (`@morluto/rea`) / LLM4Decompile | 反编译引擎：42 工具调度 / 专用反编译 LLM |
+| L3 | REA (`@morluto/rea`) / LLM4Decompile / `engine/unlimited_svg/` | 反编译引擎：42 工具调度 / 专用反编译 LLM / 图像→可编辑 SVG |
 | L4 | `engine/anything2rust/` | Rust 交付层：行为基线 → 转译 → 红蓝对拍（Anything→Rust） |
 
 ## 快速开始
@@ -22,11 +23,16 @@ python3 react_decompile.py --asm func.asm --mode end --model-size 1.3b-v2
 python3 react_decompile.py --binary ./target --stage decompile
 python3 react_decompile.py --binary ./target --stage understand --keyword auth
 # 最终由 anything2rust 管线交付行为等价的 Rust crate
+
+# 图像 → 可编辑 SVG（Unlimited-SVG 子模块，需 CUDA GPU 或 vLLM 服务）
+python3 engine/unlimited_svg/svg_trace.py diagram.png --model ./unlimited-svg --out diagram.svg
+# 仅预处理自检（无需 GPU/torch）
+python3 engine/unlimited_svg/svg_trace.py diagram.png --prepare-only prepared.png
 ```
 
 ## 模型权重（MIT）
 
-原始权重来自 HuggingFace `LLM4Binary/*` 与 `arise-sustech/llm4decompile-33b`，按 ≤1.9GB 分卷镜像到
+原始权重来自 HuggingFace `LLM4Binary/*`、`arise-sustech/llm4decompile-33b` 与 `baidu/Unlimited-SVG`，按 ≤1.9GB 分卷镜像到
 本仓库 Releases，tag 为 `models-<模型名>`，防止上游链接失效。
 
 | 别名 | 上游 repo | 大小 | Release |
@@ -38,18 +44,21 @@ python3 react_decompile.py --binary ./target --stage understand --keyword auth
 | `1.3b-v1.5` | `LLM4Binary/llm4decompile-1.3b-v1.5` | 2.69 GB | [models-1.3b-v1.5](https://github.com/Lemu777/react-decompile/releases/tag/models-1.3b-v1.5) |
 | `6.7b-v1.5` | `LLM4Binary/llm4decompile-6.7b-v1.5` | 13.48 GB | [models-6.7b-v1.5](https://github.com/Lemu777/react-decompile/releases/tag/models-6.7b-v1.5) |
 | `33b` | `arise-sustech/llm4decompile-33b` | 66.69 GB（仅 safetensors） | [models-33b](https://github.com/Lemu777/react-decompile/releases/tag/models-33b) |
+| `unlimited-svg` | `baidu/Unlimited-SVG` | 6.69 GB | [models-unlimited-svg](https://github.com/Lemu777/react-decompile/releases/tag/models-unlimited-svg) |
 
 > `33b` 上游同时提供 `model-*.safetensors` 与 `pytorch_model-*.bin` 两份同权重文件（各 66.7GB）。
 > 镜像只含 safetensors（transformers 默认加载格式）；`.bin` 旧格式可从上游获取。
-> 全部 7 个模型合计 202.7 GB，分 7 个 Release，每个含 `<模型名>.manifest.json`（原始文件/分卷的 sha256 与大小）。
+> 全部 8 个模型合计 209.4 GB，分 8 个 Release，每个含 `<模型名>.manifest.json`（原始文件/分卷的 sha256 与大小）。
 
-还原分卷（以 `models-1.3b-v2` 为例）：
+还原分卷（以 `models-1.3b-v2` 为例，所有文件均按 `.partNNN` 分卷）：
 
 ```bash
 gh release download models-1.3b-v2 -R Lemu777/react-decompile -D ./model
 cd model
-# 其余小文件直接保留；主权重按 part000/part001... 顺序拼接
-cat 1.3b-v2__model.safetensors.part* > model.safetensors
+for f in 1.3b-v2__*.part000; do
+  base="${f%.part000}"
+  cat "${base}".part* > "${base#1.3b-v2__}"
+done
 # 大小与 sha256 见 release 内 1.3b-v2.manifest.json
 ```
 
@@ -64,8 +73,12 @@ scripts/              mirror_models.py（权重镜像）
 engine/autopilot/     L0 保活引擎
 engine/swarm/         L2 蜂群编排
 engine/anything2rust/ L4 Anything→Rust 管线
+engine/unlimited_svg/ L3 子模块：Unlimited-SVG 图像→SVG（svg_trace.py + 上游脚本）
+VERSION               语义化版本号（v1.1.0）
+CHANGELOG.md          版本变更记录
 ```
 
 ## License
 
-MIT. 详见 [LICENSE](LICENSE)。`engine/*` 来自 Lemu777 的 MIT 项目，`anything2rust` 由 `py2rust` 升级。
+MIT. 详见 [LICENSE](LICENSE)。`engine/autopilot`、`engine/swarm` 来自 Lemu777 的 MIT 项目，
+`anything2rust` 由 `py2rust` 升级，`unlimited_svg` 来自 [baidu/Unlimited-SVG](https://github.com/baidu/Unlimited-SVG)（MIT）。

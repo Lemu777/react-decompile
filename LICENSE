@@ -34,3 +34,5 @@ This project includes or redistributes software under their own licenses:
   Copyright (c) 2026 Lemu777. Vendored under `engine/swarm/`.
 - **py2rust** (github.com/Lemu777/py2rust) — MIT License,
   Copyright (c) 2026 Lemu777. Base of `engine/anything2rust/` (upgraded Anything→Rust pipeline).
+- **Unlimited-SVG** (github.com/baidu/Unlimited-SVG) — MIT License, Copyright (c) 2026 Baidu.
+  Vendored under `engine/unlimited_svg/`; model `baidu/Unlimited-SVG` weights mirrored to GitHub Releases.

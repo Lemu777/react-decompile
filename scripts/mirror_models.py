@@ -32,6 +32,8 @@ MODEL_REPOS = {
     "1.3b-v1.5": "LLM4Binary/llm4decompile-1.3b-v1.5",
     "6.7b-v1.5": "LLM4Binary/llm4decompile-6.7b-v1.5",
     "33b": "arise-sustech/llm4decompile-33b",
+    # 图像 → 可编辑 SVG 引擎（engine/unlimited_svg）
+    "unlimited-svg": "baidu/Unlimited-SVG",
 }
 
 HF_ENDPOINT = os.environ.get("HF_ENDPOINT", "https://hf-mirror.com").rstrip("/")
@@ -135,7 +137,8 @@ def download_resumable(url, dest, expected_size):
 
 def download_parallel(url, dest, expected_size, workers=6, chunk_size=8 * 1024 * 1024):
     """多连接分块并行下载（分块级断点续传 + 429 全局退避）；返回本地文件大小。"""
-    if not expected_size or expected_size <= chunk_size:
+    # 小文件（<=32MB）走单连接，避免部分 CDN 忽略 Range 返回整文件导致块长度不符
+    if not expected_size or expected_size <= max(chunk_size, 32 * 1024 * 1024):
         return download_resumable(url, dest, expected_size)
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
     total_chunks = (expected_size + chunk_size - 1) // chunk_size
