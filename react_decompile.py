@@ -639,10 +639,29 @@ def main():
                    default="transformers")
     p.add_argument("--skip-rea", action="store_true", help="强制跳过 REA")
     p.add_argument("--output-dir", default="./react_decompile_out")
+    # ── UI 逆向（路由到 Unlimited-SVG 胶水层）──
+    p.add_argument("--ui", nargs="+", metavar="IMAGE",
+                   help="UI 逆向：截图→可编辑 SVG→UI规格/基线（engine/unlimited_svg/ui_reverse.py）")
+    p.add_argument("--ui-model", default=os.environ.get("UNLIMITED_SVG_MODEL", "baidu/Unlimited-SVG"),
+                   help="Unlimited-SVG 权重：HF repo id 或本地离线目录")
+    p.add_argument("--ui-backend", choices=["hf", "vllm"], default="hf")
+    p.add_argument("--ui-server", default="http://127.0.0.1:10000/v1")
+    p.add_argument("--ui-temperature", type=float, default=0.0)
+    p.add_argument("--ui-from-svg-dir", help="跳过推理：复用该目录内 <stem>.svg")
     args = p.parse_args()
 
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
+
+    if args.ui:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "engine" / "unlimited_svg"))
+        import ui_reverse
+        argv = ["trace", *args.ui, "--out", str(out), "--backend", args.ui_backend,
+                "--model", args.ui_model, "--server", args.ui_server,
+                "--temperature", str(args.ui_temperature)]
+        if args.ui_from_svg_dir:
+            argv += ["--from-svg-dir", args.ui_from_svg_dir]
+        sys.exit(ui_reverse.main(argv))
 
     # 引擎检测
     rea_bridge = None if args.skip_rea else REABridge(args.binary)

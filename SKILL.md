@@ -1,7 +1,7 @@
 ---
 name: "react-decompile"
-version: "1.1.0"
-description: "ReAct × REA × LLM4Decompile 五层逆向引擎，交付优先 Rust 实现；内置 Unlimited-SVG 子模块做图像→可编辑 SVG。Invoke for reverse engineering binaries/apps/websites, decompile, understand control flow, port/recreate features in Rust, or trace images/diagrams/screenshots into editable SVG."
+version: "1.2.0"
+description: "ReAct × REA × LLM4Decompile 五层逆向引擎，交付优先 Rust 实现；内置 Unlimited-SVG 子模块与 UI 逆向胶水层（截图→可编辑 SVG→UI 规格/对拍基线）。Invoke for reverse engineering binaries/apps/websites, decompile, understand control flow, port/recreate features in Rust, reverse-engineer UIs, or trace images/screenshots into editable SVG."
 ---
 
 # ReAct × REA × LLM4Decompile — 五层逆向引擎（Rust 优先交付）
@@ -194,6 +194,23 @@ python3 engine/unlimited_svg/svg_trace.py ui.png --backend vllm --server http://
 - 温度：CAD/图表/文字密集 `0–0.3`（贪心确定性）；自然照片 `0.5–0.8`。
 - 门禁：输出必须抽出完整 `<svg>...</svg>` 且 XML 良构，否则非零退出并保留 `<out>.raw/output.txt` 供检查。
 
+**UI 逆向胶水层（`ui_reverse.py`，逆向他人 UI 的标准入口）**：
+
+```bash
+# 截图/多状态界面 → SVG + UI规格 + anything2rust基线 + gallery.html（经 react_decompile 透传）
+python3 react_decompile.py --ui ui_home.png ui_detail.png --ui-model ./unlimited-svg --output-dir ./ui_out
+# 或直接调用胶水层
+python3 engine/unlimited_svg/ui_reverse.py trace ui.png --model ./unlimited-svg --out ./ui_out
+python3 engine/unlimited_svg/ui_reverse.py trace ui.png --from-svg-dir ./existing_svg --out ./ui_out  # 跳过推理
+python3 engine/unlimited_svg/ui_reverse.py inspect ui.svg --out ui_spec.json                      # 纯离线抽规格
+```
+
+- 产物：`svg/<name>.svg`（清洗 `<script>`/`on*`）、`spec/<name>.json`（画布/文本/色板≤16/元素bbox/统计）、
+  `baseline.json`（每图 `canvas/stats/texts/palette/elements` 用例，可直接喂 L4 `scripts/diffcheck.py` 对拍重建实现）、
+  `gallery.html`（内联 SVG 预览画册）、`manifest.json`（输入 sha256/参数/逐图状态，增量落盘）。
+- UI 场景默认温度 `0`（文字/几何密集需确定性）；多屏/多状态用 Swarm 并行按图拆分。
+- 门禁：根元素为 `svg` 且 XML 良构；单图失败不拖垮整批，但退出码非 0 且 manifest 标 `status=error`。
+
 ---
 
 ## §5 verify 硬门禁（C 层）
@@ -289,4 +306,4 @@ Rust 交付：计划→行为基线→逐块转译→clippy零告警→红蓝对
 - "变成 Rust / port to Rust / 重写为 Rust / 移植到 Rust" → 直接走 §6 Rust 交付管线
 - "通宵搞定 / 不用问我 / 自己搞定 / 持续迭代" → 启用 L0 Autopilot 保活
 - "并行 / 多个子agent / 蜂群 / 批量处理" → 启用 L2 Swarm 编排
-- "图片转 SVG / 矢量化 / trace this image to SVG / 截图转SVG / 把图表导成SVG" → `engine/unlimited_svg/svg_trace.py`
+- "逆向UI / 复刻界面 / 截图还原UI / UI reverse / 图片转 SVG / 矢量化 / trace this image to SVG / 截图转SVG" → UI 逆向走 `ui_reverse.py`（或 `react_decompile.py --ui`），纯矢量化走 `svg_trace.py`

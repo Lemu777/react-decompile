@@ -3,6 +3,16 @@
 遵循 [Semantic Versioning](https://semver.org/)（`MAJOR.MINOR.PATCH`）与 [Keep a Changelog](https://keepachangelog.com/)。
 版本号真源为仓库根目录 [`VERSION`](VERSION)，发布对应 git tag `v<版本>`。
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- UI 逆向胶水层 `engine/unlimited_svg/ui_reverse.py`：UI 截图 → 可编辑 SVG → 结构化 UI 规格 → 对拍基线/预览画册。
+  - `trace`：多图批量；支持 hf / vLLM 推理或 `--from-svg-dir` 复用已有 SVG；输出 `svg/`、`spec/`、`baseline.json`、`gallery.html`、增量 `manifest.json`。
+  - `inspect`：从已有 SVG 纯离线抽取 UI 规格（画布/viewBox、文本、色板 ≤16、元素 bbox、统计）。
+  - SVG 清洗：移除 `<script>` 与 `on*` 事件属性；XML 良构 + 根元素门禁；单图失败隔离、失败记录 manifest。
+  - `baseline.json` 采用 anything2rust 行协议基线 schema（`canvas/stats/texts/palette/elements`），可直接用 `scripts/diffcheck.py` 对拍重建实现。
+- `react_decompile.py --ui` 统一入口与透传参数（`--ui-model` / `--ui-backend` / `--ui-server` / `--ui-temperature` / `--ui-from-svg-dir`）。
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

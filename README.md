@@ -1,7 +1,7 @@
 # react-decompile
 
 > ReAct × REA × LLM4Decompile 五层逆向引擎 —— 逆向、理解、并用 **Rust** 重建任意软件的行为。
-> 内置 Unlimited-SVG 子模块（图像 → 可编辑 SVG）。当前版本见 [`VERSION`](VERSION)（v1.1.0），变更见 [`CHANGELOG.md`](CHANGELOG.md)。
+> 内置 Unlimited-SVG 子模块与 UI 逆向胶水层（UI 截图 → 可编辑 SVG → UI 规格/对拍基线）。当前版本见 [`VERSION`](VERSION)（v1.2.0），变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 五层架构
 
@@ -24,7 +24,12 @@ python3 react_decompile.py --binary ./target --stage decompile
 python3 react_decompile.py --binary ./target --stage understand --keyword auth
 # 最终由 anything2rust 管线交付行为等价的 Rust crate
 
-# 图像 → 可编辑 SVG（Unlimited-SVG 子模块，需 CUDA GPU 或 vLLM 服务）
+# 逆向他人 UI：截图 → 可编辑 SVG → UI规格/spec + anything2rust基线 + 预览画册
+python3 react_decompile.py --ui ui_home.png --ui-model ./unlimited-svg --output-dir ./ui_out
+# 或直接调用胶水层（无 GPU 时可复用已有 SVG / 离线 inspect）
+python3 engine/unlimited_svg/ui_reverse.py trace ui.png --from-svg-dir ./existing_svg --out ./ui_out
+python3 engine/unlimited_svg/ui_reverse.py inspect ui.svg --out ui_spec.json
+# 单图矢量化（无需胶水层产物）
 python3 engine/unlimited_svg/svg_trace.py diagram.png --model ./unlimited-svg --out diagram.svg
 # 仅预处理自检（无需 GPU/torch）
 python3 engine/unlimited_svg/svg_trace.py diagram.png --prepare-only prepared.png
@@ -73,8 +78,9 @@ scripts/              mirror_models.py（权重镜像）
 engine/autopilot/     L0 保活引擎
 engine/swarm/         L2 蜂群编排
 engine/anything2rust/ L4 Anything→Rust 管线
-engine/unlimited_svg/ L3 子模块：Unlimited-SVG 图像→SVG（svg_trace.py + 上游脚本）
-VERSION               语义化版本号（v1.1.0）
+engine/unlimited_svg/ L3 子模块：Unlimited-SVG 图像→SVG
+                      ui_reverse.py（UI 逆向胶水层）+ svg_trace.py + 上游脚本
+VERSION               语义化版本号（v1.2.0）
 CHANGELOG.md          版本变更记录
 ```
 
